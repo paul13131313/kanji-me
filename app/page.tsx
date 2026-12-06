@@ -46,6 +46,16 @@ function incrementUsage(): void {
 }
 
 const MAX_DAILY = 5;
+const ADMIN_KEY_STORAGE = "kanji-me-admin-key";
+
+// 管理者キー（?admin=xxx で一度開くと端末に保存される）
+function getAdminKey(): string | null {
+  try {
+    return localStorage.getItem(ADMIN_KEY_STORAGE);
+  } catch {
+    return null;
+  }
+}
 
 export default function Home() {
   const [result, setResult] = useState<KanjiResult | null>(null);
@@ -56,7 +66,29 @@ export default function Home() {
   const [paidSessionId, setPaidSessionId] = useState<string | null>(null);
   const [paidRemaining, setPaidRemaining] = useState(0);
   const [showLimitReached, setShowLimitReached] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // 管理者モード：?admin=xxx でキーを保存、?admin=off で解除
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const adminParam = params.get("admin");
+    if (adminParam !== null) {
+      try {
+        if (adminParam === "off" || adminParam === "") {
+          localStorage.removeItem(ADMIN_KEY_STORAGE);
+        } else {
+          localStorage.setItem(ADMIN_KEY_STORAGE, adminParam);
+        }
+      } catch {
+        // localStorage unavailable
+      }
+      params.delete("admin");
+      const qs = params.toString();
+      window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : ""));
+    }
+    setIsAdmin(!!getAdminKey());
+  }, []);
 
   // Stripe支払い後のリダイレクト処理
   useEffect(() => {
@@ -114,6 +146,7 @@ export default function Home() {
 
   // 生成可能かチェック（無料枠 or 課金枠）
   const canGenerate = () => {
+    if (getAdminKey()) return true;
     const freeUsage = getUsageCount();
     if (freeUsage < MAX_DAILY) return true;
     if (paidSessionId && paidRemaining > 0) return true;
@@ -137,11 +170,15 @@ export default function Home() {
 
     try {
       const freeUsage = getUsageCount();
-      const usePaid = freeUsage >= MAX_DAILY && paidSessionId;
+      const adminKey = getAdminKey();
+      const usePaid = !adminKey && freeUsage >= MAX_DAILY && paidSessionId;
+
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (adminKey) headers["x-admin-key"] = adminKey;
 
       const res = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           name,
           exclude,
@@ -157,7 +194,7 @@ export default function Home() {
       }
 
       // 無料枠を使った場合はlocalStorageをインクリメント
-      if (!usePaid) {
+      if (!usePaid && !adminKey) {
         incrementUsage();
       } else if (data.paidRemaining !== undefined) {
         setPaidRemaining(data.paidRemaining);
@@ -244,7 +281,15 @@ export default function Home() {
           onSubmit={handleSubmit}
           isLoading={isLoading}
         />
-        {freeRemaining < MAX_DAILY && (
+        {isAdmin && (
+          <p
+            className="text-[11px] mt-2 text-center tracking-wide"
+            style={{ color: "#666", fontFamily: "'JetBrains Mono', monospace" }}
+          >
+            admin mode · unlimited
+          </p>
+        )}
+        {!isAdmin && freeRemaining < MAX_DAILY && (
           <p
             className="text-[11px] mt-2 text-center tracking-wide"
             style={{ color: "#666", fontFamily: "'JetBrains Mono', monospace" }}

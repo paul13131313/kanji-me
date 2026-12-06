@@ -23,6 +23,12 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // 管理者キーが一致すればrate limitをスキップ（Vercelの環境変数 ADMIN_KEY）
+  const adminKey = process.env.ADMIN_KEY;
+  if (adminKey && request.headers.get("x-admin-key") === adminKey) {
+    return NextResponse.next();
+  }
+
   const ip =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     request.headers.get("x-real-ip") ||
