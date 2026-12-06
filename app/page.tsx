@@ -68,6 +68,31 @@ export default function Home() {
   const [showLimitReached, setShowLimitReached] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const titleTaps = useRef<number[]>([]);
+
+  // タイトルを3秒以内に7回タップ → 合言葉を入力して管理者モード（ホーム画面アプリ用）
+  const handleTitleTap = () => {
+    const now = Date.now();
+    titleTaps.current = [...titleTaps.current.filter((t) => now - t < 3000), now];
+    if (titleTaps.current.length < 7) return;
+    titleTaps.current = [];
+    try {
+      if (getAdminKey()) {
+        if (window.confirm("Turn off admin mode?")) {
+          localStorage.removeItem(ADMIN_KEY_STORAGE);
+          setIsAdmin(false);
+        }
+        return;
+      }
+      const key = window.prompt("Admin key");
+      if (key) {
+        localStorage.setItem(ADMIN_KEY_STORAGE, key.trim());
+        setIsAdmin(true);
+      }
+    } catch {
+      // localStorage unavailable
+    }
+  };
 
   // 管理者モード：?admin=xxx でキーを保存、?admin=off で解除
   useEffect(() => {
@@ -174,7 +199,8 @@ export default function Home() {
       const usePaid = !adminKey && freeUsage >= MAX_DAILY && paidSessionId;
 
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (adminKey) headers["x-admin-key"] = adminKey;
+      // 日本語の合言葉でもヘッダーに載るようエンコードする
+      if (adminKey) headers["x-admin-key"] = encodeURIComponent(adminKey);
 
       const res = await fetch("/api/generate", {
         method: "POST",
@@ -267,8 +293,9 @@ export default function Home() {
       {/* ヘッダー */}
       <div className="text-center">
         <h1
-          className="text-4xl font-bold tracking-tight"
+          className="text-4xl font-bold tracking-tight select-none"
           style={{ color: "#EEEEEE" }}
+          onClick={handleTitleTap}
         >
           KANJI ME
         </h1>
